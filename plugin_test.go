@@ -1,9 +1,17 @@
 package metrics
 
 import (
+	"context"
+	"net/http/httptest"
+	"strings"
 	"testing"
 
+	"github.com/gofiber/fiber/v3"
+	"github.com/nicolasbonnici/gorest/databasetest"
+	gorestplugin "github.com/nicolasbonnici/gorest/plugin"
+	"github.com/nicolasbonnici/gorest/pluginloader"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestNewPlugin(t *testing.T) {
@@ -18,10 +26,30 @@ func TestMetricsPlugin_Name(t *testing.T) {
 	assert.Equal(t, "metrics", plugin.Name())
 }
 
-func TestMetricsPlugin_Dependencies(t *testing.T) {
+func TestMetricsPlugin_InitializeRejectsWrongTypes(t *testing.T) {
 	plugin := &MetricsPlugin{}
-	deps := plugin.Dependencies()
-	assert.Empty(t, deps, "MetricsPlugin should have no dependencies")
+	assert.Error(t, plugin.Initialize(map[string]any{"max_key_length": "long"}))
+}
+
+// The loader refuses unguarded write routes from v0.8.0; mounting through it
+// in strict mode proves every mutation carries an RBAC guard.
+func TestMetricsPlugin_WriteRoutesAreGuarded(t *testing.T) {
+	prev := pluginloader.StrictWriteGuards
+	pluginloader.StrictWriteGuards = true
+	t.Cleanup(func() { pluginloader.StrictWriteGuards = prev })
+
+	p := &MetricsPlugin{}
+	require.NoError(t, p.Initialize(map[string]any{"database": &databasetest.Fake{}}))
+	registry := gorestplugin.NewPluginRegistry()
+	registry.Register(p)
+	app := fiber.New()
+
+	require.NoError(t, pluginloader.SetupPluginEndpoints(registry, app, app))
+	t.Cleanup(func() { _ = registry.Close(context.Background()) })
+
+	resp, err := app.Test(httptest.NewRequest(fiber.MethodPost, "/metrics", strings.NewReader(`{}`)))
+	require.NoError(t, err)
+	assert.Equal(t, fiber.StatusUnauthorized, resp.StatusCode)
 }
 
 func TestMetricsPlugin_MigrationDependencies(t *testing.T) {

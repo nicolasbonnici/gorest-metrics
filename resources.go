@@ -1,6 +1,8 @@
 package metrics
 
 import (
+	"github.com/nicolasbonnici/gorest/rbac"
+	gorestrouter "github.com/nicolasbonnici/gorest/router"
 	"time"
 
 	"github.com/gofiber/fiber/v3"
@@ -20,7 +22,7 @@ type MetricResource struct {
 	errorHandler processor.ErrorHandler
 }
 
-func RegisterMetricRoutes(router fiber.Router, db database.Database, config *Config, writer *batchWriter) {
+func RegisterMetricRoutes(r fiber.Router, db database.Database, config *Config, writer *batchWriter) {
 	metricCRUD := crud.New[Metric](db)
 	hooks := NewMetricHooks(config)
 	converter := &MetricConverter{}
@@ -55,11 +57,14 @@ func RegisterMetricRoutes(router fiber.Router, db database.Database, config *Con
 		errorHandler: &processor.DefaultErrorHandler{},
 	}
 
-	router.Get("/metrics", res.GetAll)
-	router.Get("/metrics/:id", res.GetByID)
-	router.Post("/metrics", res.Create)
-	router.Put("/metrics/:id", res.Update)
-	router.Delete("/metrics/:id", res.Delete)
+	read := rbac.ReadChain(config.chains())
+	write := rbac.WriteChain(db, config.chains())
+
+	gorestrouter.Mount(r.Get, "/metrics", read, res.GetAll)
+	gorestrouter.Mount(r.Get, "/metrics/:id", read, res.GetByID)
+	gorestrouter.Mount(r.Post, "/metrics", write, res.Create)
+	gorestrouter.Mount(r.Put, "/metrics/:id", write, res.Update)
+	gorestrouter.Mount(r.Delete, "/metrics/:id", write, res.Delete)
 }
 
 // Create records a metric without blocking on the database: it validates the
