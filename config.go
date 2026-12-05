@@ -3,26 +3,45 @@ package metrics
 import (
 	"errors"
 	"fmt"
+	"github.com/gofiber/fiber/v3"
+	"github.com/nicolasbonnici/gorest/rbac"
 
 	"github.com/nicolasbonnici/gorest/database"
 )
 
 type Config struct {
-	Database           database.Database
-	AllowedTypes       []string `json:"allowed_types" yaml:"allowed_types"`
-	MaxKeyLength       int      `json:"max_key_length" yaml:"max_key_length"`
-	OnlyPositiveValues bool     `json:"only_positive_values" yaml:"only_positive_values"`
-	PaginationLimit    int      `json:"pagination_limit" yaml:"pagination_limit"`
-	MaxPaginationLimit int      `json:"max_pagination_limit" yaml:"max_pagination_limit"`
+	Database           database.Database `json:"-" yaml:"-"`
+	AllowedTypes       []string          `json:"allowed_types" yaml:"allowed_types"`
+	MaxKeyLength       int               `json:"max_key_length" yaml:"max_key_length"`
+	OnlyPositiveValues bool              `json:"only_positive_values" yaml:"only_positive_values"`
+	PaginationLimit    int               `json:"pagination_limit" yaml:"pagination_limit"`
+	MaxPaginationLimit int               `json:"max_pagination_limit" yaml:"max_pagination_limit"`
+
+	// Reads are public; every mutation requires one of WriteRoles or the
+	// superuser role.
+	WriteRoles    []string            `json:"write_roles" yaml:"write_roles"`
+	SuperuserRole string              `json:"superuser_role" yaml:"superuser_role"`
+	RoleHierarchy map[string][]string `json:"role_hierarchy" yaml:"role_hierarchy"`
+
+	// AuthMiddleware comes from the host's auth config, not from YAML.
+	AuthMiddleware fiber.Handler `json:"-" yaml:"-"`
 }
 
 func DefaultConfig() Config {
-	return Config{
+	var c Config
+	c.SetDefaults()
+	return c
+}
+
+func (c *Config) SetDefaults() {
+	*c = Config{
 		AllowedTypes:       []string{"post"},
 		MaxKeyLength:       255,
 		OnlyPositiveValues: false,
 		PaginationLimit:    50,
 		MaxPaginationLimit: 200,
+		WriteRoles:         []string{"writer"},
+		SuperuserRole:      "admin",
 	}
 }
 
@@ -64,4 +83,13 @@ func (c *Config) IsAllowedType(resourceType string) bool {
 		}
 	}
 	return false
+}
+
+func (c *Config) chains() rbac.ChainConfig {
+	return rbac.ChainConfig{
+		AuthMiddleware: c.AuthMiddleware,
+		RoleHierarchy:  c.RoleHierarchy,
+		SuperuserRole:  c.SuperuserRole,
+		WriteRoles:     c.WriteRoles,
+	}
 }

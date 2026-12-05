@@ -21,24 +21,24 @@ func NewMetricHooks(config *Config) *MetricHooks {
 
 func (h *MetricHooks) CreateHook(c fiber.Ctx, dto MetricCreateDTO, model *Metric) error {
 	if !h.config.IsAllowedType(dto.Resource) {
-		return fiber.NewError(400, "resource type is not allowed")
+		return fiber.NewError(fiber.StatusBadRequest, "resource type is not allowed")
 	}
 
 	if _, err := uuid.Parse(dto.ResourceId); err != nil {
-		return fiber.NewError(400, "resourceId must be a valid UUID")
+		return fiber.NewError(fiber.StatusBadRequest, "resourceId must be a valid UUID")
 	}
 
 	key := strings.TrimSpace(dto.Key)
 	if key == "" {
-		return fiber.NewError(400, "key cannot be empty")
+		return fiber.NewError(fiber.StatusBadRequest, "key cannot be empty")
 	}
 
 	if len(key) > h.config.MaxKeyLength {
-		return fiber.NewError(400, "key exceeds maximum length")
+		return fiber.NewError(fiber.StatusBadRequest, "key exceeds maximum length")
 	}
 
 	if h.config.OnlyPositiveValues && dto.Value < 0 {
-		return fiber.NewError(400, "value must be positive")
+		return fiber.NewError(fiber.StatusBadRequest, "value must be positive")
 	}
 
 	model.Key = key
@@ -48,7 +48,7 @@ func (h *MetricHooks) CreateHook(c fiber.Ctx, dto MetricCreateDTO, model *Metric
 
 func (h *MetricHooks) UpdateHook(c fiber.Ctx, dto MetricUpdateDTO, model *Metric) error {
 	if h.config.OnlyPositiveValues && dto.Value < 0 {
-		return fiber.NewError(400, "value must be positive")
+		return fiber.NewError(fiber.StatusBadRequest, "value must be positive")
 	}
 
 	return nil

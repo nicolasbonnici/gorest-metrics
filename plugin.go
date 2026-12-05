@@ -9,6 +9,17 @@ import (
 	"github.com/nicolasbonnici/gorest/plugin"
 )
 
+const modulePath = "github.com/nicolasbonnici/gorest-metrics"
+
+var (
+	_ plugin.Plugin            = (*MetricsPlugin)(nil)
+	_ plugin.EndpointSetup     = (*MetricsPlugin)(nil)
+	_ plugin.Closer            = (*MetricsPlugin)(nil)
+	_ plugin.ManifestProvider  = (*MetricsPlugin)(nil)
+	_ plugin.MigrationProvider = (*MetricsPlugin)(nil)
+	_ plugin.OpenAPIProvider   = (*MetricsPlugin)(nil)
+)
+
 type MetricsPlugin struct {
 	config Config
 	db     database.Database
@@ -23,53 +34,27 @@ func (p *MetricsPlugin) Name() string {
 	return "metrics"
 }
 
-func (p *MetricsPlugin) Dependencies() []string {
-	return []string{}
+func (p *MetricsPlugin) Manifest() plugin.Manifest {
+	return plugin.Manifest{
+		Version: plugin.ModuleVersion(modulePath),
+		GoREST:  ">=0.8.0 <0.9.0",
+		WriteRoutes: []plugin.Route{
+			{Method: fiber.MethodPost, Path: "/metrics"},
+			{Method: fiber.MethodPut, Path: "/metrics/:id"},
+			{Method: fiber.MethodDelete, Path: "/metrics/:id"},
+		},
+	}
 }
 
-func (p *MetricsPlugin) Initialize(config map[string]interface{}) error {
-	p.config = DefaultConfig()
-
-	if db, ok := config["database"].(database.Database); ok {
-		p.db = db
-		p.config.Database = db
+func (p *MetricsPlugin) Initialize(raw map[string]any) error {
+	cfg, env, err := plugin.DecodeConfig[Config](raw)
+	if err != nil {
+		return err
 	}
-
-	if allowedTypes, ok := config["allowed_types"].([]interface{}); ok {
-		types := make([]string, 0, len(allowedTypes))
-		for _, t := range allowedTypes {
-			if str, ok := t.(string); ok {
-				types = append(types, str)
-			}
-		}
-		if len(types) > 0 {
-			p.config.AllowedTypes = types
-		}
-	}
-
-	if maxKeyLength, ok := config["max_key_length"].(int); ok {
-		p.config.MaxKeyLength = maxKeyLength
-	}
-
-	if onlyPositiveValues, ok := config["only_positive_values"].(bool); ok {
-		p.config.OnlyPositiveValues = onlyPositiveValues
-	}
-
-	if paginationLimit, ok := config["pagination_limit"].(int); ok {
-		p.config.PaginationLimit = paginationLimit
-	}
-
-	if maxPaginationLimit, ok := config["max_pagination_limit"].(int); ok {
-		p.config.MaxPaginationLimit = maxPaginationLimit
-	}
-
-	return p.config.Validate()
-}
-
-func (p *MetricsPlugin) Handler() fiber.Handler {
-	return func(c fiber.Ctx) error {
-		return c.Next()
-	}
+	cfg.Database = env.DB
+	cfg.AuthMiddleware = env.AuthMiddleware()
+	p.config, p.db = *cfg, env.DB
+	return nil
 }
 
 func (p *MetricsPlugin) SetupEndpoints(router fiber.Router) error {
@@ -82,9 +67,9 @@ func (p *MetricsPlugin) SetupEndpoints(router fiber.Router) error {
 	return nil
 }
 
-// Close flushes any buffered metrics and stops the background writer. Hosts
-// must call it during graceful shutdown (after the HTTP server has drained) so
-// no accepted metric is lost.
+// Close flushes any buffered metrics and stops the background writer.
+// gorest.Start calls it through plugin.Closer once the HTTP server has
+// drained; before v0.8 nothing did, and a SIGTERM lost the buffer.
 func (p *MetricsPlugin) Close(ctx context.Context) error {
 	if p.writer == nil {
 		return nil
@@ -92,7 +77,7 @@ func (p *MetricsPlugin) Close(ctx context.Context) error {
 	return p.writer.shutdown(ctx)
 }
 
-func (p *MetricsPlugin) MigrationSource() interface{} {
+func (p *MetricsPlugin) MigrationSource() any {
 	return migrations.GetMigrations()
 }
 
